@@ -14,4 +14,5 @@ A clean, fast web app for ranking and predicting the 20-club English Premier Lea
 
 ## Deployment
 - Repository: `amr547976-pixel/pl-predictor`
+**Live Demo:** https://pl-predictor-27.vercel.app
 - Ready for zero-config deployment on Vercel.
