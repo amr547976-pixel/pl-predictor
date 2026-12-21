@@ -23,7 +23,13 @@ const TEAM_DATA = [
 
 const teamMap = new Map(TEAM_DATA.map(team => [team.name, team]));
 const totalSlots = TEAM_DATA.length;
-const FORMSUBMIT_URL = "https://formsubmit.co/ajax/amr547976@gmail.com";
+
+// EmailJS configuration
+const EMAILJS_ENDPOINT = "https://api.emailjs.com/api/v1.0/email/send";
+const EMAILJS_SERVICE_ID = "service_3kyhnbm";
+const EMAILJS_TEMPLATE_ID = "template_kej6d6a";
+const EMAILJS_PUBLIC_KEY = "Qe0kcRZ6lNlIe3ThC";
+
 // Paste your deployed Google Apps Script Web App URL here for global cross-device name blocking:
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwgp9SwSzZGVII3ANt6hwIwaZpV3OID7gSq4DS0Squ5OmlDyjz6ydVK4ndlnlUxEzcEUQ/exec";
 const SUBMITTED_NAMES_KEY = "pl_predictor_submitted_names_v1";
@@ -33,6 +39,31 @@ function isGlobalBackendEnabled() {
         typeof APPS_SCRIPT_URL === "string" &&
         APPS_SCRIPT_URL.startsWith("https://script.google.com/")
     );
+}
+
+async function sendEmailNotification(playerName, formattedTable) {
+    const response = await fetch(EMAILJS_ENDPOINT, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            service_id: EMAILJS_SERVICE_ID,
+            template_id: EMAILJS_TEMPLATE_ID,
+            user_id: EMAILJS_PUBLIC_KEY,
+            template_params: {
+                from_name: playerName,
+                reply_to: "amr547976@gmail.com",
+                subject: `New PL Prediction from ${playerName}`,
+                message: formattedTable
+            }
+        })
+    });
+
+    if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(detail || `HTTP ${response.status}`);
+    }
 }
 
 // State
@@ -251,8 +282,6 @@ startForm.addEventListener("submit", async (e) => {
         return;
     }
 
-    // When global Google Sheets backend is enabled, it is the single source of truth
-    // (so deleting a row in the Sheet frees the name everywhere, including this browser).
     if (!isGlobalBackendEnabled() && isNameTaken(name)) {
         showNameError(`The name "${name}" has already been used. Please enter a different name.`);
         return;
@@ -875,6 +904,8 @@ predictionForm.addEventListener("submit", async (e) => {
         Table: predictions.join(" | ")
     };
 
+    const formattedTable = predictions.map((team, i) => `${i + 1}. ${team}`).join("\n");
+
     try {
         // Step A: Atomically reserve the name + save row in Google Sheets (prevents cross-device duplicates)
         const globalResult = await reserveAndSaveGlobally(predictionData.Name, predictionData.Table);
@@ -888,34 +919,15 @@ predictionForm.addEventListener("submit", async (e) => {
             throw new Error(globalResult.error || "Global save failed");
         }
 
-        // Step B: Also send email notification via FormSubmit
+        // Step B: Send email notification via EmailJS
         if (isGlobalBackendEnabled()) {
             try {
-                await fetch(FORMSUBMIT_URL, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Accept": "application/json"
-                    },
-                    body: JSON.stringify(predictionData)
-                });
+                await sendEmailNotification(predictionData.Name, formattedTable);
             } catch (emailErr) {
-                console.warn("FormSubmit email notification failed, but prediction is saved in Google Sheet:", emailErr);
+                console.warn("EmailJS notification failed, but prediction is saved in Google Sheet:", emailErr);
             }
         } else {
-            const response = await fetch(FORMSUBMIT_URL, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify(predictionData)
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-            await response.json();
+            await sendEmailNotification(predictionData.Name, formattedTable);
         }
 
         saveSubmittedName(predictionData.Name);
